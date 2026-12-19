@@ -1,0 +1,106 @@
+"""clay-xrd：黏土矿物 XRD 的峰识别与判读。
+
+不是定量物相分析：不做 Rietveld、不做全图拟合、不做仪器校正。
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+CU_KA = 1.5406  # Å，Cu Kα1
+
+
+def d_spacing(two_theta_deg: float, wavelength: float = CU_KA) -> float:
+    """Bragg 定律：d = λ / (2 sin θ)。"""
+    theta = math.radians(two_theta_deg / 2.0)
+    s = math.sin(theta)
+    if s <= 0:
+        raise ValueError("2θ 必须为正")
+    return wavelength / (2.0 * s)
+
+
+def two_theta_from_d(d: float, wavelength: float = CU_KA) -> float:
+    if d <= 0:
+        raise ValueError("d 必须为正")
+    return 2.0 * math.degrees(math.asin(wavelength / (2.0 * d)))
+
+
+@dataclass(frozen=True)
+class Peak:
+    two_theta: float
+    d: float
+    intensity: float
+    prominence: float
+
+
+def find_peaks(two_theta, intensity, min_prominence: float = 0.02) -> list[Peak]:
+    """局部极大值，按相对 prominence 过滤（近似算法）。"""
+    x = np.asarray(two_theta, float)
+    y = np.asarray(intensity, float)
+    if len(x) != len(y) or len(x) < 3:
+        raise ValueError("需要等长且至少 3 个点的数据")
+    span = float(y.max() - y.min())
+    threshold = min_prominence * span if span > 0 else 0.0
+
+    peaks: list[Peak] = []
+    for i in range(1, len(y) - 1):
+        if not (y[i] > y[i - 1] and y[i] >= y[i + 1]):
+            continue
+        # key saddle：向两侧走到更高的点为止，记录沿途最小值
+        left_min, left = y[i], i - 1
+        while left >= 0 and y[left] <= y[i]:
+            left_min = min(left_min, float(y[left]))
+            left -= 1
+        right_min, right = y[i], i + 1
+        while right < len(y) and y[right] <= y[i]:
+            right_min = min(right_min, float(y[right]))
+            right += 1
+        prominence = float(y[i] - max(left_min, right_min))
+        if prominence >= threshold:
+            peaks.append(Peak(float(x[i]), d_spacing(float(x[i])),
+                              float(y[i]), prominence))
+    return peaks
+
+
+# 参考 d 值（Å）。treatment 键：air / glycol / heated；"any" 表示与处理无关。
+PHASES: dict[str, dict[str, list[float]]] = {
+    "smectite": {"air": [15.0], "glycol": [17.0], "heated": [10.0]},
+    "illite": {"any": [10.0, 5.0, 3.33]},
+    "kaolinite": {"any": [7.15, 3.57]},
+    "chlorite": {"any": [14.2, 7.1, 4.72, 3.54]},
+    "quartz": {"any": [4.26, 3.34]},
+    "calcite": {"any": [3.03]},
+    "feldspar": {"any": [3.19]},
+}
+
+
+def identify(d_values, treatment: str = "air",
+             tolerance: float = 0.03) -> list[dict]:
+    """按 d 值匹配参考表；tolerance 为相对容差。
+
+    已知歧义：7 Å 附近的峰既可能是高岭石也可能是绿泥石，需要加热处理区分。
+    """
+    out = []
+    for d in d_values:
+        for mineral, table in PHASES.items():
+            if treatment in table:
+                expected = table[treatment]
+            else:
+                expected = table.get("any") or []
+            for e in expected:
+                if abs(d - e) <= tolerance * e:
+                    out.append({"mineral": mineral, "observed_d": float(d),
+                                "expected_d": e, "delta": float(d - e)})
+    return out
+
+
+def smectite_expansion(air_d, glycol_d) -> float | None:
+    """空气干燥 → 乙二醇处理后的峰移（Å）；没有 ~15 Å 峰时返回 None。"""
+    air = [d for d in air_d if abs(d - 15.0) <= 1.5]
+    if not air or not glycol_d:
+        return None
+    base = min(air, key=lambda d: abs(d - 15.0))
+    near = min(glycol_d, key=lambda d: abs(d - 17.0))
+    return float(near - base)
