@@ -106,5 +106,21 @@ class CliTest(unittest.TestCase):
         self.assertIn("illite", r.stdout)
 
 
+class SyntheticPatternTest(unittest.TestCase):
+    def test_known_peaks_are_recovered(self):
+        x = np.linspace(3.0, 35.0, 3201)
+        targets = [15.0, 10.0, 7.15, 4.26, 3.34]  # smectite / illite / kaolinite / quartz
+        y = np.full_like(x, 0.05)
+        for d in targets:
+            y += np.exp(-0.5 * ((x - two_theta_from_d(d)) / 0.08) ** 2)
+        peaks = find_peaks(x, y, min_prominence=0.05)
+        observed = [p.d for p in peaks]
+        for d in targets:
+            self.assertTrue(any(abs(o - d) <= 0.05 * d for o in observed),
+                            f"missing d={d}: {observed}")
+        minerals = {m["mineral"] for m in identify(observed, "air")}
+        self.assertTrue({"smectite", "illite", "kaolinite", "quartz"} <= minerals)
+
+
 if __name__ == "__main__":
     unittest.main()

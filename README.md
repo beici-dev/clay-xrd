@@ -31,6 +31,17 @@ print(identify([p.d for p in peaks], "air"))
 print(smectite_expansion([15.0, 10.0], [17.0, 10.0]))  # 2.0
 ```
 
+用合成图谱验证峰识别：
+
+```python
+import numpy as np
+from clay_xrd import find_peaks, identify, two_theta_from_d
+
+x = np.linspace(3, 35, 3201)
+y = sum(np.exp(-0.5 * ((x - two_theta_from_d(d)) / 0.08) ** 2) for d in (15.0, 10.0, 7.15, 4.26))
+print(identify([p.d for p in find_peaks(x, y)], "air"))
+```
+
 ## 已知局限
 
 - **不是定量物相分析**：不做 Rietveld、不做全图拟合、不测相对含量。
