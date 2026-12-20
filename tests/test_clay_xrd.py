@@ -152,5 +152,18 @@ class TreatmentTest(unittest.TestCase):
         self.assertTrue({"quartz", "calcite", "feldspar"} <= set(got))
 
 
+class ExamplesTest(unittest.TestCase):
+    def test_cli_three_treatments(self):
+        root = PKG_ROOT / "examples"
+        r = subprocess.run(
+            [sys.executable, "-m", "clay_xrd", str(root / "air.csv"),
+             "--glycol", str(root / "glycol.csv"), "--heated", str(root / "heated.csv")],
+            capture_output=True, text=True,
+            env={"PYTHONPATH": str(PKG_ROOT / "src")}, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("smectite", r.stdout)
+        self.assertIn("high", r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

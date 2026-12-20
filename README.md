@@ -33,7 +33,7 @@ print(smectite_expansion([15.0, 10.0], [17.0, 10.0]))  # 2.0
 
 ## 处理组合判读
 
-同一份样品的空气干燥、乙二醇饱和与加热图谱一起看，比单张图谱可靠：
+同一份样品的空气干燥、乙二醇饱和与加热图谱一起看，比单张图谱可靠。完整的中文入门教程见 [`docs/TUTORIAL.md`](docs/TUTORIAL.md)，示例数据在 `examples/`。
 
 ```python
 from clay_xrd import classify_treatment
