@@ -104,3 +104,58 @@ def smectite_expansion(air_d, glycol_d) -> float | None:
     base = min(air, key=lambda d: abs(d - 15.0))
     near = min(glycol_d, key=lambda d: abs(d - 17.0))
     return float(near - base)
+
+
+_CONFIDENCE = {"low": 0, "medium": 1, "high": 2}
+
+
+def _has(d_values, target: float, tolerance: float) -> bool:
+    return any(abs(d - target) <= tolerance * target for d in d_values)
+
+
+def classify_treatment(air_d, glycol_d=None, heated_d=None,
+                       tolerance: float = 0.03) -> list[dict]:
+    """用空气干燥、乙二醇与加热三种处理的 d 值判读黏土矿物。
+
+    返回按置信度排序的条目：``mineral``、``evidence``、``confidence``
+    （high / medium / low）。这是判读辅助，不是定量物相分析。
+    """
+    glycol = list(glycol_d or [])
+    heated = list(heated_d or [])
+    found: dict[str, dict] = {}
+
+    def add(mineral: str, evidence: str, confidence: str) -> None:
+        old = found.get(mineral)
+        if old is None or _CONFIDENCE[confidence] > _CONFIDENCE[old["confidence"]]:
+            found[mineral] = {"mineral": mineral, "evidence": evidence,
+                              "confidence": confidence}
+
+    if _has(air_d, 15.0, tolerance):
+        if _has(glycol, 17.0, tolerance):
+            if _has(heated, 10.0, tolerance):
+                add("smectite", "15 Å 峰经乙二醇处理移至 ~17 Å，加热后收缩到 ~10 Å", "high")
+            else:
+                add("smectite", "15 Å 峰经乙二醇处理移至 ~17 Å", "medium")
+        elif _has(heated, 10.0, tolerance):
+            add("smectite", "15 Å 峰加热后收缩到 ~10 Å", "medium")
+
+    if _has(air_d, 10.0, tolerance):
+        add("illite", "空气干燥图谱有 ~10 Å 峰", "medium")
+
+    if _has(air_d, 7.15, tolerance):
+        if heated and not _has(heated, 7.15, tolerance):
+            add("kaolinite", "~7.15 Å 峰加热后消失", "high")
+        elif _has(air_d, 14.2, tolerance) and not _has(glycol, 17.0, tolerance):
+            add("chlorite", "~7 Å 峰与不膨胀的 ~14.2 Å 峰共存", "medium")
+        else:
+            add("kaolinite/chlorite", "只有 ~7 Å 峰，缺少加热处理，无法区分", "low")
+
+    if _has(air_d, 14.2, tolerance) and not _has(glycol, 17.0, tolerance):
+        add("chlorite", "~14.2 Å 峰不随乙二醇处理膨胀", "medium")
+
+    for mineral, d in (("quartz", 4.26), ("quartz", 3.34), ("calcite", 3.03), ("feldspar", 3.19)):
+        if _has(air_d, d, tolerance):
+            add(mineral, f"出现 {d} Å 反射", "medium")
+
+    return sorted(found.values(),
+                  key=lambda r: (-_CONFIDENCE[r["confidence"]], r["mineral"]))

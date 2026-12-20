@@ -31,6 +31,26 @@ print(identify([p.d for p in peaks], "air"))
 print(smectite_expansion([15.0, 10.0], [17.0, 10.0]))  # 2.0
 ```
 
+## 处理组合判读
+
+同一份样品的空气干燥、乙二醇饱和与加热图谱一起看，比单张图谱可靠：
+
+```python
+from clay_xrd import classify_treatment
+
+for r in classify_treatment([15.0, 10.0], [17.0, 10.0], [10.0]):
+    print(r)
+# {'mineral': 'smectite', 'evidence': '15 Å 峰经乙二醇处理移至 ~17 Å，加热后收缩到 ~10 Å', 'confidence': 'high'}
+```
+
+命令行也可以直接比较三份 CSV（主文件视为空气干燥）：
+
+```bash
+python3 -m clay_xrd air.csv --glycol glycol.csv --heated heated.csv
+```
+
+返回的 `confidence` 是判读置信度（high / medium / low），不是矿物含量。7 Å 峰在缺少加热处理时只能给出 `kaolinite/chlorite` 的歧义结论。
+
 用合成图谱验证峰识别：
 
 ```python

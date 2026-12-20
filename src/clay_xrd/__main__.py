@@ -1,10 +1,31 @@
-"""python3 -m clay_xrd <csv> [--treatment air|glycol|heated]"""
+"""python3 -m clay_xrd <csv> [--treatment air|glycol|heated] [--glycol <csv>] [--heated <csv>]
+
+主文件按空气干燥图谱处理；给出 --glycol / --heated 时，额外做处理组合判读。
+"""
 from __future__ import annotations
 
 import csv
 import sys
 
-from .core import find_peaks, identify
+from .core import classify_treatment, find_peaks, identify
+
+
+def _read(path: str) -> tuple[list[float], list[float]]:
+    xs, ys = [], []
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            xs.append(float(row["two_theta"]))
+            ys.append(float(row["intensity"]))
+    return xs, ys
+
+
+def _flag(argv: list[str], name: str) -> str | None:
+    if name not in argv:
+        return None
+    i = argv.index(name)
+    if i + 1 >= len(argv):
+        raise SystemExit(f"{name} 需要一个值")
+    return argv[i + 1]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -13,26 +34,23 @@ def main(argv: list[str] | None = None) -> int:
         print(__doc__.strip(), file=sys.stderr)
         return 2
     path = argv[0]
-    treatment = "air"
-    if "--treatment" in argv:
-        i = argv.index("--treatment")
-        if i + 1 >= len(argv):
-            print("--treatment 需要一个值", file=sys.stderr)
-            return 2
-        treatment = argv[i + 1]
+    treatment = _flag(argv, "--treatment") or "air"
+    glycol_path = _flag(argv, "--glycol")
+    heated_path = _flag(argv, "--heated")
 
-    xs, ys = [], []
-    with open(path, newline="", encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            xs.append(float(row["two_theta"]))
-            ys.append(float(row["intensity"]))
-
-    peaks = find_peaks(xs, ys)
+    peaks = find_peaks(*_read(path))
     print(f"{len(peaks)} 个峰（{treatment}）")
     for p in sorted(peaks, key=lambda p: -p.intensity)[:10]:
         print(f"  2θ {p.two_theta:6.2f}  d {p.d:6.2f} Å  I {p.intensity:8.1f}")
     for m in identify([p.d for p in peaks], treatment):
         print(f"  -> {m['mineral']:<10} 观测 {m['observed_d']:.2f} Å（期望 {m['expected_d']}）")
+
+    if glycol_path or heated_path:
+        glycol_d = [p.d for p in find_peaks(*_read(glycol_path))] if glycol_path else None
+        heated_d = [p.d for p in find_peaks(*_read(heated_path))] if heated_path else None
+        print("  处理组合判读：")
+        for r in classify_treatment([p.d for p in peaks], glycol_d, heated_d):
+            print(f"  -> {r['mineral']:<18} {r['confidence']:<6} {r['evidence']}")
     return 0
 
 

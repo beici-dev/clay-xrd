@@ -12,7 +12,8 @@ from pathlib import Path
 import numpy as np
 
 from clay_xrd import (
-    CU_KA, d_spacing, find_peaks, identify, smectite_expansion, two_theta_from_d,
+    CU_KA, classify_treatment, d_spacing, find_peaks, identify, smectite_expansion,
+    two_theta_from_d,
 )
 
 PKG_ROOT = Path(__file__).resolve().parents[1]
@@ -120,6 +121,35 @@ class SyntheticPatternTest(unittest.TestCase):
                             f"missing d={d}: {observed}")
         minerals = {m["mineral"] for m in identify(observed, "air")}
         self.assertTrue({"smectite", "illite", "kaolinite", "quartz"} <= minerals)
+
+
+class TreatmentTest(unittest.TestCase):
+    @staticmethod
+    def by_mineral(air, glycol=None, heated=None):
+        return {r["mineral"]: r["confidence"]
+                for r in classify_treatment(air, glycol, heated)}
+
+    def test_smectite_expands_and_collapses(self):
+        got = self.by_mineral([15.0, 10.0], [17.0, 10.0], [10.0])
+        self.assertEqual(got.get("smectite"), "high")
+
+    def test_kaolinite_collapses_on_heating(self):
+        got = self.by_mineral([7.15, 10.0], [7.15, 10.0], [10.0])
+        self.assertEqual(got.get("kaolinite"), "high")
+
+    def test_chlorite_does_not_expand(self):
+        got = self.by_mineral([14.2, 7.1], [14.2, 7.1])
+        self.assertEqual(got.get("chlorite"), "medium")
+        self.assertNotIn("smectite", got)
+
+    def test_ambiguous_seven_angstrom(self):
+        res = classify_treatment([7.15])
+        self.assertEqual(res[0]["mineral"], "kaolinite/chlorite")
+        self.assertEqual(res[0]["confidence"], "low")
+
+    def test_non_clay_peaks(self):
+        got = self.by_mineral([4.26, 3.34, 3.03, 3.19])
+        self.assertTrue({"quartz", "calcite", "feldspar"} <= set(got))
 
 
 if __name__ == "__main__":
