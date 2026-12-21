@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "clay-xrd"
 version = "0.1.0"
 description = "Clay mineral XRD peak identification: Bragg d-spacings, peak picking, phase matching and glycol expansion checks."
+keywords = ["xrd", "clay minerals", "mineralogy"]
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
@@ -14,3 +15,7 @@ dependencies = ["numpy>=1.24"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[project.urls]
+Repository = "https://github.com/beici-dev/clay-xrd"
+Documentation = "https://github.com/beici-dev/clay-xrd#readme"
