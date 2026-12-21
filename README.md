@@ -1,5 +1,7 @@
 # clay-xrd
 
+[![CI](https://github.com/beici-dev/clay-xrd/actions/workflows/ci.yml/badge.svg)](https://github.com/beici-dev/clay-xrd/actions/workflows/ci.yml)
+
 > 黏土矿物 XRD 的峰识别与判读。
 
 给定一条 XRD 曲线（2θ, intensity），找出峰、换算 d 值、按参考表判读可能存在的黏土矿物，并用乙二醇处理前后的 d 值判断膨胀性黏土（蒙脱石类）。
