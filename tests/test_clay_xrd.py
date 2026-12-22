@@ -29,8 +29,13 @@ class BraggTest(unittest.TestCase):
             self.assertAlmostEqual(d_spacing(two_theta_from_d(d)), d, places=9)
 
     def test_invalid(self):
+        for angle in (0.0, -1.0, 360.0, 400.0):
+            with self.assertRaises(ValueError):
+                d_spacing(angle)
         with self.assertRaises(ValueError):
-            d_spacing(0.0)
+            two_theta_from_d(0.5)
+        with self.assertRaises(ValueError):
+            d_spacing(10.0, wavelength=0.0)
 
 
 def synthetic(positions_deg, heights, n=2000, lo=2.0, hi=40.0):
@@ -61,6 +66,10 @@ class PeaksTest(unittest.TestCase):
     def test_bad_input(self):
         with self.assertRaises(ValueError):
             find_peaks([1], [1])
+        with self.assertRaises(ValueError):
+            find_peaks([1.0, 2.0, 3.0], [1.0, float("nan"), 1.0])
+        with self.assertRaises(ValueError):
+            find_peaks([1.0, 2.0, 3.0], [1.0, 2.0, 3.0], min_prominence=-0.1)
 
 
 class IdentifyTest(unittest.TestCase):
@@ -78,16 +87,31 @@ class IdentifyTest(unittest.TestCase):
     def test_unknown_d(self):
         self.assertEqual(identify([6.0]), [])
 
+    def test_bad_arguments(self):
+        with self.assertRaises(ValueError):
+            identify([10.0], "glycolated")
+        with self.assertRaises(ValueError):
+            identify([10.0], "air", tolerance=0.0)
+        with self.assertRaises(ValueError):
+            classify_treatment([10.0], tolerance=-0.01)
+
 
 class ExpansionTest(unittest.TestCase):
     def test_smectite_expands(self):
         self.assertAlmostEqual(smectite_expansion([15.0, 10.0], [17.0, 10.0]), 2.0, places=6)
 
-    def test_no_expansion(self):
-        self.assertAlmostEqual(smectite_expansion([14.2], [14.2]), 0.0, places=6)
+    def test_no_glycol_peak(self):
+        self.assertIsNone(smectite_expansion([14.2], [14.2]))
 
     def test_no_air_peak(self):
         self.assertIsNone(smectite_expansion([10.0], [10.0]))
+        self.assertIsNone(smectite_expansion([15.0], []))
+
+    def test_generator_input_to_classify(self):
+        got = {r["mineral"]: r["confidence"]
+               for r in classify_treatment((d for d in [15.0, 10.0]), [17.0])}
+        self.assertEqual(got.get("smectite"), "medium")
+        self.assertEqual(got.get("illite"), "medium")
 
 
 class CliTest(unittest.TestCase):
@@ -105,6 +129,18 @@ class CliTest(unittest.TestCase):
                                env={"PYTHONPATH": str(PKG_ROOT / "src")}, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("illite", r.stdout)
+
+
+    def test_cli_bad_input(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "bad.csv"
+            path.write_text("wrong_col,intensity\n1,2\n", encoding="utf-8")
+            r = subprocess.run([sys.executable, "-m", "clay_xrd", str(path)],
+                               capture_output=True, text=True,
+                               env={"PYTHONPATH": str(PKG_ROOT / "src")}, timeout=60)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("错误", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
 
 class SyntheticPatternTest(unittest.TestCase):

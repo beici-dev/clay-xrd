@@ -14,16 +14,22 @@ CU_KA = 1.5406  # Å，Cu Kα1
 
 def d_spacing(two_theta_deg: float, wavelength: float = CU_KA) -> float:
     """Bragg 定律：d = λ / (2 sin θ)。"""
+    if wavelength <= 0:
+        raise ValueError("波长必须为正")
+    if not (0.0 < two_theta_deg < 360.0):
+        raise ValueError("2θ 必须在 (0, 360) 度之间")
     theta = math.radians(two_theta_deg / 2.0)
     s = math.sin(theta)
     if s <= 0:
-        raise ValueError("2θ 必须为正")
+        raise ValueError("2θ 必须在 (0, 360) 度之间")
     return wavelength / (2.0 * s)
 
 
 def two_theta_from_d(d: float, wavelength: float = CU_KA) -> float:
-    if d <= 0:
-        raise ValueError("d 必须为正")
+    if wavelength <= 0:
+        raise ValueError("波长必须为正")
+    if d < wavelength / 2.0:
+        raise ValueError(f"d 必须 ≥ λ/2（{wavelength / 2.0:.4f} Å）")
     return 2.0 * math.degrees(math.asin(wavelength / (2.0 * d)))
 
 
@@ -41,6 +47,10 @@ def find_peaks(two_theta, intensity, min_prominence: float = 0.02) -> list[Peak]
     y = np.asarray(intensity, float)
     if len(x) != len(y) or len(x) < 3:
         raise ValueError("需要等长且至少 3 个点的数据")
+    if min_prominence < 0:
+        raise ValueError("min_prominence 不能为负")
+    if not np.all(np.isfinite(x)) or not np.all(np.isfinite(y)):
+        raise ValueError("数据含 NaN 或无穷值")
     span = float(y.max() - y.min())
     threshold = min_prominence * span if span > 0 else 0.0
 
@@ -74,6 +84,12 @@ PHASES: dict[str, dict[str, list[float]]] = {
     "calcite": {"any": [3.03]},
     "feldspar": {"any": [3.19]},
 }
+TREATMENTS = ("air", "glycol", "heated")
+
+
+def _check_tolerance(tolerance: float) -> None:
+    if not (0.0 < tolerance < 1.0):
+        raise ValueError("tolerance 必须在 (0, 1) 之间")
 
 
 def identify(d_values, treatment: str = "air",
@@ -82,6 +98,9 @@ def identify(d_values, treatment: str = "air",
 
     已知歧义：7 Å 附近的峰既可能是高岭石也可能是绿泥石，需要加热处理区分。
     """
+    if treatment not in TREATMENTS:
+        raise ValueError(f"未知处理 {treatment!r}（可选：{', '.join(TREATMENTS)}）")
+    _check_tolerance(tolerance)
     out = []
     for d in d_values:
         for mineral, table in PHASES.items():
@@ -96,13 +115,19 @@ def identify(d_values, treatment: str = "air",
     return out
 
 
-def smectite_expansion(air_d, glycol_d) -> float | None:
-    """空气干燥 → 乙二醇处理后的峰移（Å）；没有 ~15 Å 峰时返回 None。"""
+def smectite_expansion(air_d, glycol_d, tolerance: float = 0.03) -> float | None:
+    """空气干燥 → 乙二醇处理后的峰移（Å）。
+
+    需要空气干燥图谱有 ~15 Å 峰，且乙二醇图谱有 ~17 Å 峰；否则返回 None，
+    不把无关的峰差当成膨胀量。
+    """
+    _check_tolerance(tolerance)
     air = [d for d in air_d if abs(d - 15.0) <= 1.5]
-    if not air or not glycol_d:
+    glycol = [d for d in glycol_d if abs(d - 17.0) <= tolerance * 17.0]
+    if not air or not glycol:
         return None
     base = min(air, key=lambda d: abs(d - 15.0))
-    near = min(glycol_d, key=lambda d: abs(d - 17.0))
+    near = min(glycol, key=lambda d: abs(d - 17.0))
     return float(near - base)
 
 
@@ -120,6 +145,8 @@ def classify_treatment(air_d, glycol_d=None, heated_d=None,
     返回按置信度排序的条目：``mineral``、``evidence``、``confidence``
     （high / medium / low）。这是判读辅助，不是定量物相分析。
     """
+    _check_tolerance(tolerance)
+    air_d = list(air_d)
     glycol = list(glycol_d or [])
     heated = list(heated_d or [])
     found: dict[str, dict] = {}
