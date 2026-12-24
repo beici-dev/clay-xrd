@@ -19,10 +19,7 @@ def d_spacing(two_theta_deg: float, wavelength: float = CU_KA) -> float:
     if not (0.0 < two_theta_deg < 360.0):
         raise ValueError("2θ 必须在 (0, 360) 度之间")
     theta = math.radians(two_theta_deg / 2.0)
-    s = math.sin(theta)
-    if s <= 0:
-        raise ValueError("2θ 必须在 (0, 360) 度之间")
-    return wavelength / (2.0 * s)
+    return wavelength / (2.0 * math.sin(theta))
 
 
 def two_theta_from_d(d: float, wavelength: float = CU_KA) -> float:
@@ -58,13 +55,19 @@ def find_peaks(two_theta, intensity, min_prominence: float = 0.02) -> list[Peak]
     for i in range(1, len(y) - 1):
         if not (y[i] > y[i - 1] and y[i] >= y[i + 1]):
             continue
-        # key saddle：向两侧走到更高的点为止，记录沿途最小值
-        left_min, left = y[i], i - 1
-        while left >= 0 and y[left] <= y[i]:
+        # 平顶峰先合并成同一段，再向两侧走到严格更高的点为止，记录沿途最低鞍部。
+        # 用严格小于停止，避免跨过另一个等高相邻峰而把 prominence 夸大。
+        lo, hi = i, i
+        while lo > 0 and y[lo - 1] == y[i]:
+            lo -= 1
+        while hi < len(y) - 1 and y[hi + 1] == y[i]:
+            hi += 1
+        left_min, left = y[i], lo - 1
+        while left >= 0 and y[left] < y[i]:
             left_min = min(left_min, float(y[left]))
             left -= 1
-        right_min, right = y[i], i + 1
-        while right < len(y) and y[right] <= y[i]:
+        right_min, right = y[i], hi + 1
+        while right < len(y) and y[right] < y[i]:
             right_min = min(right_min, float(y[right]))
             right += 1
         prominence = float(y[i] - max(left_min, right_min))
@@ -96,7 +99,8 @@ def identify(d_values, treatment: str = "air",
              tolerance: float = 0.03) -> list[dict]:
     """按 d 值匹配参考表；tolerance 为相对容差。
 
-    已知歧义：7 Å 附近的峰既可能是高岭石也可能是绿泥石，需要加热处理区分。
+    同一 d 值可能匹配多种矿物（不是排他判读）：~7 Å 附近高岭石/绿泥石歧义需加热区分；
+    ~3.33–3.34 Å 附近石英/白云母（illite）重叠，不能单峰定相。
     """
     if treatment not in TREATMENTS:
         raise ValueError(f"未知处理 {treatment!r}（可选：{', '.join(TREATMENTS)}）")
@@ -122,7 +126,8 @@ def smectite_expansion(air_d, glycol_d, tolerance: float = 0.03) -> float | None
     不把无关的峰差当成膨胀量。
     """
     _check_tolerance(tolerance)
-    air = [d for d in air_d if abs(d - 15.0) <= 1.5]
+    # 两侧使用同一相对容差；固定 1.5 Å 会把 14.2 Å 绿泥石误当作蒙脱石空气峰。
+    air = [d for d in air_d if abs(d - 15.0) <= tolerance * 15.0]
     glycol = [d for d in glycol_d if abs(d - 17.0) <= tolerance * 17.0]
     if not air or not glycol:
         return None
@@ -144,6 +149,9 @@ def classify_treatment(air_d, glycol_d=None, heated_d=None,
 
     返回按置信度排序的条目：``mineral``、``evidence``、``confidence``
     （high / medium / low）。这是判读辅助，不是定量物相分析。
+
+    注意：本函数不接收加热温度；高岭石 ``high`` 假定 heated 图谱来自约 550 °C
+    的充分脱羟处理，温度不足时 7.15 Å 峰不会塌陷，不能据此判为高岭石。
     """
     _check_tolerance(tolerance)
     air_d = list(air_d)

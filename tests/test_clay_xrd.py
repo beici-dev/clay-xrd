@@ -63,6 +63,18 @@ class PeaksTest(unittest.TestCase):
         peaks = find_peaks(x, y, min_prominence=0.1)
         self.assertEqual(len(peaks), 1)
 
+    def test_equal_height_neighbours_do_not_inflate_prominence(self):
+        peaks = find_peaks([0.0, 1.0, 2.0, 3.0, 4.0], [0.0, 10.0, 9.9, 10.0, 0.0],
+                           min_prominence=0.005)
+        self.assertEqual(len(peaks), 2)
+        for p in peaks:
+            self.assertAlmostEqual(p.prominence, 0.1)
+
+    def test_plateau_keeps_full_prominence(self):
+        peaks = find_peaks([0.0, 1.0, 2.0, 3.0], [0.0, 10.0, 10.0, 0.0])
+        self.assertEqual(len(peaks), 1)
+        self.assertAlmostEqual(peaks[0].prominence, 10.0)
+
     def test_bad_input(self):
         with self.assertRaises(ValueError):
             find_peaks([1], [1])
@@ -102,6 +114,9 @@ class ExpansionTest(unittest.TestCase):
 
     def test_no_glycol_peak(self):
         self.assertIsNone(smectite_expansion([14.2], [14.2]))
+
+    def test_chlorite_14_2_is_not_smectite(self):
+        self.assertIsNone(smectite_expansion([14.2], [17.0]))
 
     def test_no_air_peak(self):
         self.assertIsNone(smectite_expansion([10.0], [10.0]))
